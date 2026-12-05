@@ -1,0 +1,1670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Shiv Shakti POS & Barcode Billing</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- HTML5-QRCode Library for Camera Barcode Scanning -->
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+        /* Hide scrollbars cleanly where needed */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        /* Scanner styling overrides */
+        #reader video {
+            object-fit: cover !important;
+            border-radius: 0.75rem;
+        }
+        #reader__dashboard_section_csr span,
+        #reader__dashboard_section_swaplink {
+            display: none !important;
+        }
+
+        /* Print Receipt Styles (Thermal 80mm / A4 friendly) */
+        @media print {
+            body * {
+                visibility: hidden;
+            }
+            #print-area, #print-area * {
+                visibility: visible;
+            }
+            #print-area {
+                position: fixed;
+                left: 0;
+                top: 0;
+                width: 100%;
+                max-width: 80mm; /* Ideal for thermal printers, scales nicely on A4 */
+                margin: 0 auto;
+                padding: 10px;
+                background: white !important;
+                color: black !important;
+                box-shadow: none !important;
+                border: none !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 pb-20 md:pb-6 select-none">
+
+    <!-- Top Header -->
+    <header class="bg-indigo-700 text-white sticky top-0 z-30 shadow-md">
+        <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <div class="bg-white/15 p-2 rounded-xl backdrop-blur-sm">
+                    <i data-lucide="scan-barcode" class="w-6 h-6 text-amber-300"></i>
+                </div>
+                <div>
+                    <h1 id="header-shop-name" class="font-bold text-base sm:text-lg leading-tight tracking-tight">Shiv Shakti Beauty Collection & Toys</h1>
+                    <p id="header-shop-sub" class="text-xs text-indigo-200 flex items-center gap-1">
+                        <i data-lucide="map-pin" class="w-3 h-3"></i> Rawatsar • Fast POS
+                    </p>
+                </div>
+            </div>
+            <!-- Desktop Navigation -->
+            <nav class="hidden md:flex items-center gap-2 bg-indigo-800/60 p-1 rounded-xl">
+                <button onclick="switchTab('billing')" id="nav-desk-billing" class="tab-btn-desk px-4 py-2 rounded-lg text-sm font-semibold bg-white text-indigo-700 shadow-sm flex items-center gap-2 transition">
+                    <i data-lucide="shopping-cart" class="w-4 h-4"></i> Billing (बिलिंग)
+                </button>
+                <button onclick="switchTab('inventory')" id="nav-desk-inventory" class="tab-btn-desk px-4 py-2 rounded-lg text-sm font-medium text-indigo-100 hover:bg-indigo-700/50 flex items-center gap-2 transition">
+                    <i data-lucide="package" class="w-4 h-4"></i> Stock / Items (सामान)
+                </button>
+                <button onclick="switchTab('history')" id="nav-desk-history" class="tab-btn-desk px-4 py-2 rounded-lg text-sm font-medium text-indigo-100 hover:bg-indigo-700/50 flex items-center gap-2 transition">
+                    <i data-lucide="receipt" class="w-4 h-4"></i> Sales & Bills (बिक्री)
+                </button>
+                <button onclick="switchTab('settings')" id="nav-desk-settings" class="tab-btn-desk px-4 py-2 rounded-lg text-sm font-medium text-indigo-100 hover:bg-indigo-700/50 flex items-center gap-2 transition">
+                    <i data-lucide="settings" class="w-4 h-4"></i> Settings
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed top-16 right-4 left-4 sm:left-auto sm:w-80 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- MAIN CONTENT CONTAINER -->
+    <main class="max-w-6xl mx-auto px-3 sm:px-4 pt-4">
+
+        <!-- ========================================================= -->
+        <!-- TAB 1: BILLING / POS SCREEN                               -->
+        <!-- ========================================================= -->
+        <section id="tab-billing" class="tab-section grid grid-cols-1 lg:grid-cols-12 gap-4">
+            
+            <!-- Left Column: Scanner & Product Search (5 cols on lg) -->
+            <div class="lg:col-span-5 flex flex-col gap-4">
+                
+                <!-- Barcode Scanner Card -->
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+                    <div class="flex items-center justify-between mb-3">
+                        <h2 class="font-bold text-slate-800 flex items-center gap-2 text-sm sm:text-base">
+                            <i data-lucide="camera" class="w-4 h-4 text-indigo-600"></i>
+                            Barcode Scanner (स्कैन करें)
+                        </h2>
+                        <div class="flex items-center gap-2">
+                            <button id="btn-torch" onclick="toggleTorch()" class="hidden px-2.5 py-1.5 rounded-lg bg-amber-100 text-amber-800 text-xs font-semibold flex items-center gap-1 active:scale-95 transition">
+                                <i data-lucide="flashlight" class="w-3.5 h-3.5"></i> Flash
+                            </button>
+                            <button id="btn-toggle-scanner" onclick="togglePosScanner()" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm active:scale-95 transition">
+                                <i data-lucide="scan" class="w-3.5 h-3.5"></i> <span id="scanner-btn-text">Start Camera</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Camera Viewport -->
+                    <div id="pos-scanner-wrapper" class="hidden mb-3 relative bg-slate-900 rounded-xl overflow-hidden border-2 border-indigo-500">
+                        <div id="reader" class="w-full min-h-[210px]"></div>
+                        <div class="absolute bottom-2 inset-x-0 text-center pointer-events-none">
+                            <span class="bg-black/60 text-white text-[11px] px-2.5 py-1 rounded-full backdrop-blur-sm">
+                                बारकोड को कैमरे के सामने रखें
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Manual Barcode / Name Search Input -->
+                    <div class="relative">
+                        <div class="flex gap-2">
+                            <div class="relative flex-1">
+                                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                                <input type="text" id="pos-search-input" 
+                                    placeholder="Scan Barcode या नाम लिखें..." 
+                                    autocomplete="off"
+                                    oninput="handlePosSearch(this.value)"
+                                    onkeydown="handlePosSearchEnter(event)"
+                                    class="w-full pl-9 pr-8 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition">
+                                <button id="btn-clear-search" onclick="clearPosSearch()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+                                    <i data-lucide="x-circle" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                            <button onclick="triggerManualBarcodeAdd()" class="px-4 py-2.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-sm font-semibold active:scale-95 transition">
+                                Add
+                            </button>
+                        </div>
+
+                        <!-- Quick Search Dropdown Results -->
+                        <div id="pos-search-results" class="hidden absolute left-0 right-0 mt-1.5 bg-white border border-slate-200 rounded-xl shadow-xl max-h-64 overflow-y-auto z-20 divide-y divide-slate-100">
+                        </div>
+                    </div>
+
+                    <!-- Quick Tap Popular Items Chips -->
+                    <div class="mt-3 pt-3 border-t border-slate-100">
+                        <p class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-2">Quick Tap Items (जल्दी जोड़ें)</p>
+                        <div id="quick-items-chips" class="flex flex-wrap gap-1.5">
+                            <!-- Populated dynamically -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Customer Details Card -->
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+                    <h3 class="font-bold text-slate-800 text-sm mb-3 flex items-center gap-2">
+                        <i data-lucide="user" class="w-4 h-4 text-indigo-600"></i>
+                        Customer Details (ग्राहक विवरण - Optional)
+                    </h3>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-500 mb-1">Customer Name (नाम)</label>
+                            <input type="text" id="cust-name" placeholder="Walk-in Customer" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-500 mb-1">WhatsApp / Mobile No.</label>
+                            <input type="tel" id="cust-phone" placeholder="9876543210" maxlength="10" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Column: Live Cart & Checkout Summary (7 cols on lg) -->
+            <div class="lg:col-span-7 flex flex-col gap-4">
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 flex flex-col overflow-hidden">
+                    
+                    <!-- Cart Header -->
+                    <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <span class="font-bold text-slate-800 text-sm sm:text-base">Current Bill Cart</span>
+                            <span id="cart-item-count" class="bg-indigo-100 text-indigo-700 text-xs font-bold px-2 py-0.5 rounded-full">0 Items</span>
+                        </div>
+                        <button onclick="clearCart()" class="text-xs font-semibold text-rose-600 hover:text-rose-700 flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-rose-50 transition">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Clear Cart
+                        </button>
+                    </div>
+
+                    <!-- Cart Items List -->
+                    <div id="cart-items-container" class="divide-y divide-slate-100 max-h-[380px] overflow-y-auto p-2 sm:p-3">
+                        <!-- Empty State -->
+                        <div id="cart-empty-state" class="py-12 text-center text-slate-400">
+                            <i data-lucide="shopping-bag" class="w-12 h-12 mx-auto mb-2 opacity-30"></i>
+                            <p class="text-sm font-medium text-slate-500">कार्ट खाली है (Cart is empty)</p>
+                            <p class="text-xs mt-1">बारकोड स्कैन करें या ऊपर से सामान चुनें</p>
+                        </div>
+                    </div>
+
+                    <!-- Billing Calculations & Controls -->
+                    <div class="bg-slate-50 border-t border-slate-200 p-4 space-y-3">
+                        
+                        <!-- Extra Discount & GST Row -->
+                        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 items-center">
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-500 mb-1">Extra Discount (₹)</label>
+                                <input type="number" id="bill-discount" value="0" min="0" oninput="renderCart()" class="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-semibold text-slate-500 mb-1">Payment Mode</label>
+                                <select id="payment-mode" class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                                    <option value="Cash">💵 Cash (नकद)</option>
+                                    <option value="UPI / QR">📱 UPI / Online</option>
+                                    <option value="Card">💳 Card</option>
+                                </select>
+                            </div>
+                            <div class="col-span-2 sm:col-span-1 flex items-center justify-between sm:justify-end gap-2 bg-white px-3 py-2 rounded-xl border border-slate-200">
+                                <span class="text-xs font-semibold text-slate-600">Apply GST (<span id="gst-rate-label">18</span>%)</span>
+                                <label class="relative inline-flex items-center cursor-pointer">
+                                    <input type="checkbox" id="toggle-gst" onchange="renderCart()" class="sr-only peer">
+                                    <div class="w-9 h-5 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- Totals Breakdown -->
+                        <div class="bg-white rounded-xl p-3 border border-slate-200 space-y-1.5 text-sm">
+                            <div class="flex justify-between text-slate-500">
+                                <span>Subtotal (कुल जोड़)</span>
+                                <span id="summary-subtotal" class="font-medium text-slate-800">₹0.00</span>
+                            </div>
+                            <div id="row-item-savings" class="hidden flex justify-between text-emerald-600 text-xs">
+                                <span>MRP Savings (बचत)</span>
+                                <span id="summary-mrp-savings" class="font-semibold">-₹0.00</span>
+                            </div>
+                            <div id="row-extra-discount" class="hidden flex justify-between text-emerald-600">
+                                <span>Extra Discount (छूट)</span>
+                                <span id="summary-discount" class="font-medium">-₹0.00</span>
+                            </div>
+                            <div id="row-gst" class="hidden flex justify-between text-slate-500">
+                                <span>GST (<span id="summary-gst-pct">18</span>%)</span>
+                                <span id="summary-gst" class="font-medium text-slate-800">+₹0.00</span>
+                            </div>
+                            <div class="pt-2 border-t border-dashed border-slate-200 flex justify-between items-center">
+                                <span class="font-bold text-base text-slate-900">Grand Total (देय राशि)</span>
+                                <span id="summary-grand-total" class="font-extrabold text-2xl text-indigo-700">₹0</span>
+                            </div>
+                        </div>
+
+                        <!-- Action Buttons -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                            <button onclick="completeSale('save_print')" class="w-full py-3.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-md shadow-indigo-200 flex items-center justify-center gap-2 text-sm sm:text-base active:scale-[0.99] transition">
+                                <i data-lucide="printer" class="w-5 h-5"></i> Save & Print Bill
+                            </button>
+                            <button onclick="completeSale('save_whatsapp')" class="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-md shadow-emerald-200 flex items-center justify-center gap-2 text-sm sm:text-base active:scale-[0.99] transition">
+                                <i data-lucide="share-2" class="w-5 h-5"></i> Save & WhatsApp
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- TAB 2: INVENTORY / PRODUCT MASTER                         -->
+        <!-- ========================================================= -->
+        <section id="tab-inventory" class="tab-section hidden space-y-4">
+            
+            <!-- Top Action Bar -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <h2 class="font-bold text-lg text-slate-800">Product & Stock Master (सामान लिस्ट)</h2>
+                    <p class="text-xs text-slate-500">Total Products: <span id="inv-total-count" class="font-bold text-indigo-600">0</span> • Low Stock: <span id="inv-low-stock-count" class="font-bold text-rose-600">0</span></p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button onclick="openProductModal()" class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-xl shadow-sm flex items-center gap-1.5 active:scale-95 transition">
+                        <i data-lucide="plus-circle" class="w-4 h-4"></i> Add New Item (नया सामान)
+                    </button>
+                    <button onclick="exportInventoryCSV()" class="px-3 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl flex items-center gap-1.5 transition">
+                        <i data-lucide="download" class="w-4 h-4"></i> CSV
+                    </button>
+                </div>
+            </div>
+
+            <!-- Search & Category Filter -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-3 flex flex-col sm:flex-row gap-2.5">
+                <div class="relative flex-1">
+                    <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                    <input type="text" id="inv-search-input" oninput="renderInventory()" placeholder="Search by product name, barcode, or category..." class="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+                <select id="inv-category-filter" onchange="renderInventory()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    <option value="ALL">All Categories (सभी श्रेणी)</option>
+                </select>
+            </div>
+
+            <!-- Products Grid / Table -->
+            <div id="inventory-list-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                <!-- Populated dynamically -->
+            </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- TAB 3: SALES HISTORY & DAILY SUMMARY                      -->
+        <!-- ========================================================= -->
+        <section id="tab-history" class="tab-section hidden space-y-4">
+            
+            <!-- Daily Summary KPI Cards -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+                    <p class="text-xs font-semibold text-slate-400 uppercase">Today's Revenue (आज की बिक्री)</p>
+                    <p id="stat-today-sales" class="text-2xl font-extrabold text-indigo-700 mt-1">₹0</p>
+                </div>
+                <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+                    <p class="text-xs font-semibold text-slate-400 uppercase">Today's Bills (आज के बिल)</p>
+                    <p id="stat-today-bills" class="text-2xl font-extrabold text-slate-800 mt-1">0</p>
+                </div>
+                <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+                    <p class="text-xs font-semibold text-slate-400 uppercase">Total All-Time Sales</p>
+                    <p id="stat-total-sales" class="text-2xl font-extrabold text-emerald-600 mt-1">₹0</p>
+                </div>
+                <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+                    <p class="text-xs font-semibold text-slate-400 uppercase">Total Invoices</p>
+                    <p id="stat-total-bills" class="text-2xl font-extrabold text-slate-800 mt-1">0</p>
+                </div>
+            </div>
+
+            <!-- Past Invoices List -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                    <h3 class="font-bold text-slate-800 text-sm sm:text-base">Recent Invoices (पिछले बिल)</h3>
+                    <input type="text" id="history-search" oninput="renderSalesHistory()" placeholder="Search bill # or customer..." class="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+                <div id="sales-history-list" class="divide-y divide-slate-100">
+                    <!-- Populated dynamically -->
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- TAB 4: SHOP SETTINGS & BACKUP                             -->
+        <!-- ========================================================= -->
+        <section id="tab-settings" class="tab-section hidden max-w-2xl mx-auto space-y-4">
+            
+            <!-- Shop Profile Form -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-4">
+                <h2 class="font-bold text-lg text-slate-800 flex items-center gap-2">
+                    <i data-lucide="store" class="w-5 h-5 text-indigo-600"></i>
+                    Shop Details & Receipt Settings
+                </h2>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="sm:col-span-2">
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Shop / Business Name (दुकान का नाम)</label>
+                        <input type="text" id="set-shop-name" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm font-medium">
+                    </div>
+                    <div class="sm:col-span-2">
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Address / City (पता)</label>
+                        <input type="text" id="set-shop-address" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Shop Phone Number</label>
+                        <input type="text" id="set-shop-phone" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">GSTIN (Optional)</label>
+                        <input type="text" id="set-shop-gstin" placeholder="e.g. 08AAAAA0000A1Z5" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm uppercase">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Default GST Rate (%)</label>
+                        <input type="number" id="set-gst-rate" value="18" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Receipt Footer Message</label>
+                        <input type="text" id="set-footer-msg" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm">
+                    </div>
+                </div>
+                <button onclick="saveShopSettings()" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm shadow-sm transition">
+                    Save Settings (सेटिंग्स सेव करें)
+                </button>
+            </div>
+
+            <!-- Data Backup & Restore -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-3">
+                <h3 class="font-bold text-base text-slate-800 flex items-center gap-2">
+                    <i data-lucide="database-backup" class="w-5 h-5 text-emerald-600"></i>
+                    Backup & Restore Data (बैकअप)
+                </h3>
+                <p class="text-xs text-slate-500">आपका सारा डेटा आपके फ़ोन/ब्राउज़र में सुरक्षित रहता है। बैकअप के लिए JSON फ़ाइल डाउनलोड करें।</p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                    <button onclick="exportFullBackupJSON()" class="py-2.5 px-4 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-semibold rounded-xl text-sm flex items-center justify-center gap-2 transition">
+                        <i data-lucide="download" class="w-4 h-4"></i> Download Backup (JSON)
+                    </button>
+                    <label class="py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-sm flex items-center justify-center gap-2 cursor-pointer transition">
+                        <i data-lucide="upload" class="w-4 h-4"></i> Restore Backup (JSON)
+                        <input type="file" accept=".json" onchange="importFullBackupJSON(event)" class="hidden">
+                    </label>
+                </div>
+                <div class="pt-3 border-t border-slate-100">
+                    <button onclick="resetDemoData()" class="text-xs text-rose-600 hover:underline font-medium">
+                        Reset Sample Demo Products (डिफ़ॉल्ट सामान वापस लाएं)
+                    </button>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- ========================================================= -->
+    <!-- MOBILE BOTTOM NAVIGATION BAR                              -->
+    <!-- ========================================================= -->
+    <nav class="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 z-30 flex justify-around items-center py-1.5 px-1 shadow-[0_-2px_10px_rgba(0,0,0,0.05)]">
+        <button onclick="switchTab('billing')" id="nav-mob-billing" class="tab-btn-mob flex flex-col items-center justify-center py-1 px-3 rounded-xl text-indigo-600 font-bold">
+            <i data-lucide="shopping-cart" class="w-5 h-5"></i>
+            <span class="text-[10px] mt-0.5">Billing</span>
+        </button>
+        <button onclick="switchTab('inventory')" id="nav-mob-inventory" class="tab-btn-mob flex flex-col items-center justify-center py-1 px-3 rounded-xl text-slate-500 font-medium">
+            <i data-lucide="package" class="w-5 h-5"></i>
+            <span class="text-[10px] mt-0.5">Stock/Items</span>
+        </button>
+        <button onclick="switchTab('history')" id="nav-mob-history" class="tab-btn-mob flex flex-col items-center justify-center py-1 px-3 rounded-xl text-slate-500 font-medium">
+            <i data-lucide="receipt" class="w-5 h-5"></i>
+            <span class="text-[10px] mt-0.5">Sales</span>
+        </button>
+        <button onclick="switchTab('settings')" id="nav-mob-settings" class="tab-btn-mob flex flex-col items-center justify-center py-1 px-3 rounded-xl text-slate-500 font-medium">
+            <i data-lucide="settings" class="w-5 h-5"></i>
+            <span class="text-[10px] mt-0.5">Settings</span>
+        </button>
+    </nav>
+
+    <!-- ========================================================= -->
+    <!-- MODAL 1: ADD / EDIT PRODUCT (WITH BARCODE SCANNER)        -->
+    <!-- ========================================================= -->
+    <div id="product-modal" class="hidden fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-3">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div class="px-4 py-3 bg-indigo-700 text-white flex items-center justify-between">
+                <h3 id="product-modal-title" class="font-bold text-base">Add New Product (नया सामान जोड़ें)</h3>
+                <button onclick="closeProductModal()" class="p-1 rounded-lg hover:bg-white/20">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            
+            <form id="product-form" onsubmit="saveProductForm(event)" class="p-4 space-y-3 max-h-[85vh] overflow-y-auto">
+                <input type="hidden" id="prod-id">
+                
+                <!-- Barcode Field + Scan Button -->
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Barcode / SKU Code *</label>
+                    <div class="flex gap-2">
+                        <input type="text" id="prod-barcode" required placeholder="Scan or type barcode..." class="flex-1 px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm font-mono font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <button type="button" onclick="toggleModalScanner()" class="px-3 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow-xs">
+                            <i data-lucide="scan-barcode" class="w-4 h-4"></i> Scan
+                        </button>
+                        <button type="button" onclick="generateRandomBarcode()" title="Auto Generate Barcode" class="px-2.5 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-xs font-bold">
+                            Auto
+                        </button>
+                    </div>
+                    <!-- Mini Scanner inside Product Modal -->
+                    <div id="modal-scanner-wrapper" class="hidden mt-2 bg-slate-900 rounded-xl overflow-hidden border border-indigo-500">
+                        <div id="modal-reader" class="w-full min-h-[180px]"></div>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Product Name (सामान का नाम) *</label>
+                    <input type="text" id="prod-name" required placeholder="e.g. Lakme Face Powder / Remote Car" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Category (श्रेणी)</label>
+                        <input type="text" id="prod-category" list="category-suggestions" placeholder="Cosmetics / Toys" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <datalist id="category-suggestions">
+                            <option value="Cosmetics">
+                            <option value="Toys">
+                            <option value="Bangles & Jewellery">
+                            <option value="Gift Items">
+                            <option value="Hair Accessories">
+                            <option value="General">
+                        </datalist>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Stock Qty (स्टॉक) *</label>
+                        <input type="number" id="prod-stock" required value="10" min="0" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">MRP (₹) *</label>
+                        <input type="number" id="prod-mrp" required step="0.01" min="0" placeholder="150" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Selling Price (बिक्री रेट ₹) *</label>
+                        <input type="number" id="prod-price" required step="0.01" min="0" placeholder="135" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm font-bold text-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+                </div>
+
+                <div class="pt-2 flex gap-2">
+                    <button type="button" onclick="closeProductModal()" class="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-sm">
+                        Cancel
+                    </button>
+                    <button type="submit" class="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm shadow-sm">
+                        Save Product
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- MODAL 2: INVOICE RECEIPT PREVIEW, PRINT & WHATSAPP        -->
+    <!-- ========================================================= -->
+    <div id="receipt-modal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-center justify-center p-3">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col max-h-[92vh]">
+            
+            <!-- Modal Header (Hidden on Print) -->
+            <div class="px-4 py-3 bg-slate-800 text-white flex items-center justify-between no-print">
+                <h3 class="font-bold text-sm flex items-center gap-2">
+                    <i data-lucide="receipt" class="w-4 h-4 text-emerald-400"></i> Invoice Receipt
+                </h3>
+                <button onclick="closeReceiptModal()" class="p-1 rounded-lg hover:bg-white/20">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Printable Thermal/A4 Receipt Body -->
+            <div class="p-4 overflow-y-auto bg-slate-100 flex-1">
+                <div id="print-area" class="bg-white p-4 rounded-xl shadow-xs border border-slate-200 text-slate-900 font-mono text-xs leading-relaxed">
+                    <!-- Dynamically populated receipt HTML -->
+                </div>
+            </div>
+
+            <!-- Action Footer (Hidden on Print) -->
+            <div class="p-3 bg-white border-t border-slate-200 grid grid-cols-2 gap-2.5 no-print">
+                <button onclick="window.print()" class="py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm flex items-center justify-center gap-2 shadow-sm">
+                    <i data-lucide="printer" class="w-4 h-4"></i> Print Bill
+                </button>
+                <button id="btn-modal-whatsapp" onclick="shareCurrentReceiptWhatsApp()" class="py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-sm flex items-center justify-center gap-2 shadow-sm">
+                    <i data-lucide="message-circle" class="w-4 h-4"></i> WhatsApp
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- JAVASCRIPT APPLICATION LOGIC                              -->
+    <!-- ========================================================= -->
+    <script>
+        // ---------------------------------------------------------
+        // 1. STATE & DEFAULT DATA
+        // ---------------------------------------------------------
+        const STORAGE_KEYS = {
+            PRODUCTS: 'ss_pos_products_v1',
+            SALES: 'ss_pos_sales_v1',
+            SETTINGS: 'ss_pos_settings_v1'
+        };
+
+        const DEFAULT_SETTINGS = {
+            shopName: 'Shiv Shakti Beauty Collection & Toys',
+            address: 'Main Market, Rawatsar, Rajasthan',
+            phone: '9829000000',
+            gstin: '',
+            gstRate: 18,
+            footerMsg: 'Thank you for shopping! Visit Again 🙏'
+        };
+
+        const SAMPLE_PRODUCTS = [
+            { id: 'p1', barcode: '8901030865412', name: 'Lakme Radiance Compact Powder', category: 'Cosmetics', mrp: 180, price: 160, stock: 25 },
+            { id: 'p2', barcode: '8901526101245', name: 'Maybelline Colossal Kajal Black', category: 'Cosmetics', mrp: 199, price: 175, stock: 30 },
+            { id: 'p3', barcode: '8904000100011', name: 'Remote Control Racing Car 3D', category: 'Toys', mrp: 550, price: 450, stock: 12 },
+            { id: 'p4', barcode: '8904000100028', name: 'Soft Teddy Bear Pink (18 inch)', category: 'Toys', mrp: 399, price: 320, stock: 15 },
+            { id: 'p5', barcode: '8901234567890', name: 'Bridal Velvet Bangle Set (24 Pcs)', category: 'Bangles & Jewellery', mrp: 250, price: 210, stock: 18 },
+            { id: 'p6', barcode: '8909876543210', name: 'Musical Baby Rattles Gift Box', category: 'Toys', mrp: 299, price: 250, stock: 10 },
+            { id: 'p7', barcode: '8901112223334', name: 'Matte Liquid Lipstick Red Velvet', category: 'Cosmetics', mrp: 249, price: 199, stock: 22 },
+            { id: 'p8', barcode: '8905556667778', name: 'Designer Hair Clutch & Clip Combo', category: 'Hair Accessories', mrp: 120, price: 90, stock: 40 }
+        ];
+
+        let products = [];
+        let sales = [];
+        let settings = { ...DEFAULT_SETTINGS };
+        let cart = [];
+        let activeReceiptInvoice = null;
+
+        // Scanner instances
+        let posHtml5QrCode = null;
+        let isPosScannerRunning = false;
+        let isTorchOn = false;
+        let lastScannedCode = '';
+        let lastScannedTime = 0;
+
+        let modalHtml5QrCode = null;
+        let isModalScannerRunning = false;
+
+        // Web Audio API Context for Beep Sound
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+        function playBeep() {
+            try {
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(1050, audioCtx.currentTime);
+                gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.12);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.12);
+            } catch (e) {
+                console.warn('Audio beep skipped:', e);
+            }
+        }
+
+        // ---------------------------------------------------------
+        // 2. INITIALIZATION & STORAGE
+        // ---------------------------------------------------------
+        function initApp() {
+            // Load Settings
+            const savedSettings = localStorage.getItem(STORAGE_KEYS.SETTINGS);
+            if (savedSettings) {
+                settings = { ...DEFAULT_SETTINGS, ...JSON.parse(savedSettings) };
+            }
+
+            // Load Products
+            const savedProducts = localStorage.getItem(STORAGE_KEYS.PRODUCTS);
+            if (savedProducts) {
+                products = JSON.parse(savedProducts);
+            } else {
+                products = [...SAMPLE_PRODUCTS];
+                saveProductsToStorage();
+            }
+
+            // Load Sales
+            const savedSales = localStorage.getItem(STORAGE_KEYS.SALES);
+            if (savedSales) {
+                sales = JSON.parse(savedSales);
+            }
+
+            applySettingsToUI();
+            renderQuickChips();
+            renderCart();
+            renderInventory();
+            renderSalesHistory();
+            lucide.createIcons();
+        }
+
+        function saveProductsToStorage() {
+            localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(products));
+        }
+
+        function saveSalesToStorage() {
+            localStorage.setItem(STORAGE_KEYS.SALES, JSON.stringify(sales));
+        }
+
+        function saveSettingsToStorage() {
+            localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings));
+        }
+
+        function applySettingsToUI() {
+            document.getElementById('header-shop-name').textContent = settings.shopName;
+            document.getElementById('header-shop-sub').innerHTML = `<i data-lucide="map-pin" class="w-3 h-3"></i> ${settings.address.split(',')[0]} • Fast POS`;
+            document.getElementById('gst-rate-label').textContent = settings.gstRate;
+            document.getElementById('summary-gst-pct').textContent = settings.gstRate;
+
+            // Fill settings form
+            document.getElementById('set-shop-name').value = settings.shopName;
+            document.getElementById('set-shop-address').value = settings.address;
+            document.getElementById('set-shop-phone').value = settings.phone;
+            document.getElementById('set-shop-gstin').value = settings.gstin || '';
+            document.getElementById('set-gst-rate').value = settings.gstRate;
+            document.getElementById('set-footer-msg').value = settings.footerMsg;
+            lucide.createIcons();
+        }
+
+        // ---------------------------------------------------------
+        // 3. TAB NAVIGATION
+        // ---------------------------------------------------------
+        function switchTab(tabName) {
+            // Stop scanners when leaving billing tab
+            if (tabName !== 'billing' && isPosScannerRunning) {
+                stopPosScanner();
+            }
+
+            document.querySelectorAll('.tab-section').forEach(el => el.classList.add('hidden'));
+            document.getElementById(`tab-${tabName}`).classList.remove('hidden');
+
+            // Desktop active state
+            document.querySelectorAll('.tab-btn-desk').forEach(btn => {
+                btn.classList.remove('bg-white', 'text-indigo-700', 'shadow-sm', 'font-semibold');
+                btn.classList.add('text-indigo-100', 'font-medium');
+            });
+            const deskBtn = document.getElementById(`nav-desk-${tabName}`);
+            if (deskBtn) {
+                deskBtn.classList.add('bg-white', 'text-indigo-700', 'shadow-sm', 'font-semibold');
+                deskBtn.classList.remove('text-indigo-100', 'font-medium');
+            }
+
+            // Mobile active state
+            document.querySelectorAll('.tab-btn-mob').forEach(btn => {
+                btn.classList.remove('text-indigo-600', 'font-bold');
+                btn.classList.add('text-slate-500', 'font-medium');
+            });
+            const mobBtn = document.getElementById(`nav-mob-${tabName}`);
+            if (mobBtn) {
+                mobBtn.classList.add('text-indigo-600', 'font-bold');
+                mobBtn.classList.remove('text-slate-500', 'font-medium');
+            }
+
+            if (tabName === 'inventory') renderInventory();
+            if (tabName === 'history') renderSalesHistory();
+            lucide.createIcons();
+        }
+
+        // ---------------------------------------------------------
+        // 4. TOAST NOTIFICATIONS
+        // ---------------------------------------------------------
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const colors = {
+                success: 'bg-slate-900 text-white border-emerald-500',
+                error: 'bg-rose-600 text-white border-rose-800',
+                warning: 'bg-amber-500 text-white border-amber-700'
+            };
+            toast.className = `${colors[type] || colors.success} border-l-4 px-4 py-3 rounded-xl shadow-lg text-xs sm:text-sm font-semibold flex items-center justify-between gap-2 transition-all duration-300 pointer-events-auto`;
+            toast.innerHTML = `<span>${message}</span>`;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(-10px)';
+                setTimeout(() => toast.remove(), 300);
+            }, 2600);
+        }
+
+        // ---------------------------------------------------------
+        // 5. BARCODE SCANNER (POS BILLING)
+        // ---------------------------------------------------------
+        async function togglePosScanner() {
+            if (isPosScannerRunning) {
+                await stopPosScanner();
+            } else {
+                await startPosScanner();
+            }
+        }
+
+        async function startPosScanner() {
+            const wrapper = document.getElementById('pos-scanner-wrapper');
+            const btnText = document.getElementById('scanner-btn-text');
+            wrapper.classList.remove('hidden');
+
+            try {
+                if (!posHtml5QrCode) {
+                    posHtml5QrCode = new Html5Qrcode("reader");
+                }
+                await posHtml5QrCode.start(
+                    { facingMode: "environment" },
+                    {
+                        fps: 12,
+                        qrbox: { width: 250, height: 130 },
+                        aspectRatio: 1.6
+                    },
+                    onPosScanSuccess,
+                    () => {} // ignore frame errors
+                );
+                isPosScannerRunning = true;
+                btnText.textContent = 'Stop Camera';
+                document.getElementById('btn-toggle-scanner').classList.replace('bg-indigo-600', 'bg-rose-600');
+                document.getElementById('btn-toggle-scanner').classList.replace('hover:bg-indigo-700', 'hover:bg-rose-700');
+
+                // Check torch capability
+                try {
+                    const capabilities = posHtml5QrCode.getRunningTrackCameraCapabilities();
+                    if (capabilities && capabilities.torchFeature && capabilities.torchFeature().isSupported()) {
+                        document.getElementById('btn-torch').classList.remove('hidden');
+                    }
+                } catch (e) {}
+
+            } catch (err) {
+                wrapper.classList.add('hidden');
+                showToast('Camera access denied or not available on this device.', 'error');
+            }
+        }
+
+        async function stopPosScanner() {
+            if (posHtml5QrCode && isPosScannerRunning) {
+                try {
+                    await posHtml5QrCode.stop();
+                } catch (e) {}
+            }
+            isPosScannerRunning = false;
+            isTorchOn = false;
+            document.getElementById('pos-scanner-wrapper').classList.add('hidden');
+            document.getElementById('btn-torch').classList.add('hidden');
+            document.getElementById('scanner-btn-text').textContent = 'Start Camera';
+            document.getElementById('btn-toggle-scanner').classList.replace('bg-rose-600', 'bg-indigo-600');
+            document.getElementById('btn-toggle-scanner').classList.replace('hover:bg-rose-700', 'hover:bg-indigo-700');
+        }
+
+        async function toggleTorch() {
+            if (!posHtml5QrCode || !isPosScannerRunning) return;
+            try {
+                isTorchOn = !isTorchOn;
+                await posHtml5QrCode.applyVideoConstraints({
+                    advanced: [{ torch: isTorchOn }]
+                });
+                showToast(isTorchOn ? 'Flashlight ON 🔦' : 'Flashlight OFF');
+            } catch (e) {
+                showToast('Flashlight not supported', 'warning');
+            }
+        }
+
+        function onPosScanSuccess(decodedText) {
+            const now = Date.now();
+            // Prevent duplicate rapid scans within 1.5 seconds
+            if (decodedText === lastScannedCode && (now - lastScannedTime) < 1500) {
+                return;
+            }
+            lastScannedCode = decodedText;
+            lastScannedTime = now;
+
+            playBeep();
+            handleBarcodeScanned(decodedText.trim());
+        }
+
+        function handleBarcodeScanned(code) {
+            const product = products.find(p => p.barcode.toLowerCase() === code.toLowerCase());
+            if (product) {
+                addToCart(product.id);
+                showToast(`Added: ${product.name} (₹${product.price})`);
+            } else {
+                showToast(`Barcode "${code}" not found! Add it in Stock.`, 'warning');
+                // Pre-fill modal so user can immediately add new product if desired
+                document.getElementById('pos-search-input').value = code;
+            }
+        }
+
+        // ---------------------------------------------------------
+        // 6. POS SEARCH & CART OPERATIONS
+        // ---------------------------------------------------------
+        function renderQuickChips() {
+            const container = document.getElementById('quick-items-chips');
+            const topItems = products.slice(0, 6);
+            container.innerHTML = topItems.map(p => `
+                <button onclick="addToCart('${p.id}')" class="px-2.5 py-1.5 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 transition active:scale-95 truncate max-w-[160px]">
+                    + ${p.name} (₹${p.price})
+                </button>
+            `).join('');
+        }
+
+        function handlePosSearch(query) {
+            const q = query.trim().toLowerCase();
+            const resultsBox = document.getElementById('pos-search-results');
+            const clearBtn = document.getElementById('btn-clear-search');
+
+            if (!q) {
+                resultsBox.classList.add('hidden');
+                clearBtn.classList.add('hidden');
+                return;
+            }
+
+            clearBtn.classList.remove('hidden');
+            const matches = products.filter(p =>
+                p.name.toLowerCase().includes(q) ||
+                p.barcode.toLowerCase().includes(q) ||
+                p.category.toLowerCase().includes(q)
+            );
+
+            if (matches.length === 0) {
+                resultsBox.innerHTML = `
+                    <div class="p-3 text-center text-xs text-slate-500">
+                        No matching product found.
+                        <button onclick="quickAddNewFromBarcode('${query.trim()}')" class="block mx-auto mt-1.5 text-indigo-600 font-bold underline">
+                            + Add "${query.trim()}" as New Product
+                        </button>
+                    </div>
+                `;
+            } else {
+                resultsBox.innerHTML = matches.map(p => `
+                    <button onclick="selectSearchItem('${p.id}')" class="w-full text-left px-3 py-2.5 hover:bg-indigo-50 flex items-center justify-between transition">
+                        <div>
+                            <p class="text-sm font-semibold text-slate-800">${p.name}</p>
+                            <p class="text-[11px] text-slate-400 font-mono">${p.barcode} • Stock: ${p.stock}</p>
+                        </div>
+                        <div class="text-right">
+                            <span class="text-sm font-bold text-indigo-700">₹${p.price}</span>
+                            ${p.mrp > p.price ? `<span class="block text-[10px] text-slate-400 line-through">₹${p.mrp}</span>` : ''}
+                        </div>
+                    </button>
+                `).join('');
+            }
+            resultsBox.classList.remove('hidden');
+        }
+
+        function handlePosSearchEnter(e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                triggerManualBarcodeAdd();
+            }
+        }
+
+        function triggerManualBarcodeAdd() {
+            const input = document.getElementById('pos-search-input');
+            const val = input.value.trim();
+            if (!val) return;
+
+            // Exact barcode match first
+            const exactBarcode = products.find(p => p.barcode.toLowerCase() === val.toLowerCase());
+            if (exactBarcode) {
+                playBeep();
+                addToCart(exactBarcode.id);
+                clearPosSearch();
+                return;
+            }
+
+            // Otherwise check if single search match
+            const matches = products.filter(p => p.name.toLowerCase().includes(val.toLowerCase()));
+            if (matches.length === 1) {
+                playBeep();
+                addToCart(matches[0].id);
+                clearPosSearch();
+            } else if (matches.length === 0) {
+                showToast(`No product with barcode/name "${val}"`, 'warning');
+            }
+        }
+
+        function selectSearchItem(productId) {
+            playBeep();
+            addToCart(productId);
+            clearPosSearch();
+        }
+
+        function clearPosSearch() {
+            document.getElementById('pos-search-input').value = '';
+            document.getElementById('pos-search-results').classList.add('hidden');
+            document.getElementById('btn-clear-search').classList.add('hidden');
+        }
+
+        function quickAddNewFromBarcode(code) {
+            clearPosSearch();
+            openProductModal();
+            document.getElementById('prod-barcode').value = code;
+            document.getElementById('prod-name').focus();
+        }
+
+        function addToCart(productId) {
+            const product = products.find(p => p.id === productId);
+            if (!product) return;
+
+            const existing = cart.find(item => item.productId === productId);
+            if (existing) {
+                existing.qty += 1;
+            } else {
+                cart.push({
+                    productId: product.id,
+                    barcode: product.barcode,
+                    name: product.name,
+                    mrp: Number(product.mrp),
+                    price: Number(product.price),
+                    qty: 1
+                });
+            }
+            renderCart();
+        }
+
+        function updateCartQty(productId, delta) {
+            const idx = cart.findIndex(item => item.productId === productId);
+            if (idx === -1) return;
+
+            cart[idx].qty += delta;
+            if (cart[idx].qty <= 0) {
+                cart.splice(idx, 1);
+            }
+            renderCart();
+        }
+
+        function updateCartItemPrice(productId, newPrice) {
+            const item = cart.find(i => i.productId === productId);
+            if (!item) return;
+            const val = parseFloat(newPrice);
+            if (!isNaN(val) && val >= 0) {
+                item.price = val;
+                renderCartTotalsOnly();
+            }
+        }
+
+        function removeCartItem(productId) {
+            cart = cart.filter(i => i.productId !== productId);
+            renderCart();
+        }
+
+        function clearCart() {
+            if (cart.length === 0) return;
+            cart = [];
+            document.getElementById('bill-discount').value = 0;
+            document.getElementById('cust-name').value = '';
+            document.getElementById('cust-phone').value = '';
+            renderCart();
+            showToast('Cart cleared');
+        }
+
+        function calculateTotals() {
+            let subtotal = 0;
+            let totalMrp = 0;
+
+            cart.forEach(item => {
+                subtotal += item.price * item.qty;
+                totalMrp += item.mrp * item.qty;
+            });
+
+            const mrpSavings = Math.max(0, totalMrp - subtotal);
+            const extraDiscount = Math.max(0, parseFloat(document.getElementById('bill-discount').value) || 0);
+            const taxableAmount = Math.max(0, subtotal - extraDiscount);
+
+            const applyGst = document.getElementById('toggle-gst').checked;
+            const gstRate = Number(settings.gstRate) || 0;
+            const gstAmount = applyGst ? (taxableAmount * gstRate / 100) : 0;
+
+            const grandTotal = Math.round(taxableAmount + gstAmount);
+
+            return {
+                subtotal,
+                mrpSavings,
+                extraDiscount,
+                applyGst,
+                gstRate,
+                gstAmount,
+                grandTotal
+            };
+        }
+
+        function renderCart() {
+            const container = document.getElementById('cart-items-container');
+            const countBadge = document.getElementById('cart-item-count');
+
+            const totalQty = cart.reduce((sum, item) => sum + item.qty, 0);
+            countBadge.textContent = `${totalQty} Item${totalQty === 1 ? '' : 's'}`;
+
+            if (cart.length === 0) {
+                container.innerHTML = `
+                    <div id="cart-empty-state" class="py-12 text-center text-slate-400">
+                        <i data-lucide="shopping-bag" class="w-12 h-12 mx-auto mb-2 opacity-30"></i>
+                        <p class="text-sm font-medium text-slate-500">कार्ट खाली है (Cart is empty)</p>
+                        <p class="text-xs mt-1">बारकोड स्कैन करें या ऊपर से सामान चुनें</p>
+                    </div>
+                `;
+                lucide.createIcons();
+            } else {
+                container.innerHTML = cart.map(item => `
+                    <div class="py-2.5 px-2 flex items-center justify-between gap-2 bg-white hover:bg-slate-50/70 rounded-xl transition">
+                        <div class="flex-1 min-w-0">
+                            <p class="font-semibold text-sm text-slate-800 truncate">${item.name}</p>
+                            <div class="flex items-center gap-2 mt-1">
+                                <span class="text-[11px] text-slate-400">Rate ₹</span>
+                                <input type="number" value="${item.price}" step="0.01" min="0"
+                                    onchange="updateCartItemPrice('${item.productId}', this.value)"
+                                    class="w-16 px-1.5 py-0.5 bg-slate-100 border border-slate-200 rounded text-xs font-bold text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+                                ${item.mrp > item.price ? `<span class="text-[11px] text-slate-400 line-through">MRP ₹${item.mrp}</span>` : ''}
+                            </div>
+                        </div>
+
+                        <!-- Quantity Stepper -->
+                        <div class="flex items-center bg-slate-100 rounded-xl p-0.5 border border-slate-200">
+                            <button onclick="updateCartQty('${item.productId}', -1)" class="w-7 h-7 flex items-center justify-center rounded-lg bg-white text-slate-700 font-bold shadow-2xs active:scale-90">−</button>
+                            <span class="w-8 text-center text-xs font-extrabold text-slate-800">${item.qty}</span>
+                            <button onclick="updateCartQty('${item.productId}', 1)" class="w-7 h-7 flex items-center justify-center rounded-lg bg-indigo-600 text-white font-bold shadow-2xs active:scale-90">+</button>
+                        </div>
+
+                        <!-- Line Total & Delete -->
+                        <div class="text-right min-w-[68px]">
+                            <p class="font-bold text-sm text-slate-900">₹${(item.price * item.qty).toFixed(0)}</p>
+                            <button onclick="removeCartItem('${item.productId}')" class="text-[10px] text-rose-500 hover:underline font-medium">Remove</button>
+                        </div>
+                    </div>
+                `).join('');
+            }
+
+            renderCartTotalsOnly();
+        }
+
+        function renderCartTotalsOnly() {
+            const totals = calculateTotals();
+
+            document.getElementById('summary-subtotal').textContent = `₹${totals.subtotal.toFixed(2)}`;
+            
+            const rowSavings = document.getElementById('row-item-savings');
+            if (totals.mrpSavings > 0) {
+                rowSavings.classList.remove('hidden');
+                document.getElementById('summary-mrp-savings').textContent = `-₹${totals.mrpSavings.toFixed(2)}`;
+            } else {
+                rowSavings.classList.add('hidden');
+            }
+
+            const rowDisc = document.getElementById('row-extra-discount');
+            if (totals.extraDiscount > 0) {
+                rowDisc.classList.remove('hidden');
+                document.getElementById('summary-discount').textContent = `-₹${totals.extraDiscount.toFixed(2)}`;
+            } else {
+                rowDisc.classList.add('hidden');
+            }
+
+            const rowGst = document.getElementById('row-gst');
+            if (totals.applyGst) {
+                rowGst.classList.remove('hidden');
+                document.getElementById('summary-gst').textContent = `+₹${totals.gstAmount.toFixed(2)}`;
+            } else {
+                rowGst.classList.add('hidden');
+            }
+
+            document.getElementById('summary-grand-total').textContent = `₹${totals.grandTotal}`;
+        }
+
+        // ---------------------------------------------------------
+        // 7. COMPLETE SALE, RECEIPT GENERATION & WHATSAPP SHARE
+        // ---------------------------------------------------------
+        function completeSale(actionType) {
+            if (cart.length === 0) {
+                showToast('Please add at least one item to create a bill!', 'error');
+                return;
+            }
+
+            const totals = calculateTotals();
+            const custName = document.getElementById('cust-name').value.trim() || 'Walk-in Customer';
+            const custPhone = document.getElementById('cust-phone').value.trim();
+            const paymentMode = document.getElementById('payment-mode').value;
+
+            const invoiceNo = 'INV-' + Date.now().toString().slice(-6);
+            const now = new Date();
+
+            const invoice = {
+                id: 'sale_' + Date.now(),
+                invoiceNo,
+                dateISO: now.toISOString(),
+                dateFormatted: now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
+                timeFormatted: now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+                customerName: custName,
+                customerPhone: custPhone,
+                paymentMode,
+                items: JSON.parse(JSON.stringify(cart)),
+                ...totals
+            };
+
+            // Deduct stock from inventory
+            invoice.items.forEach(soldItem => {
+                const prod = products.find(p => p.id === soldItem.productId);
+                if (prod) {
+                    prod.stock = Math.max(0, Number(prod.stock) - soldItem.qty);
+                }
+            });
+            saveProductsToStorage();
+
+            // Save Invoice
+            sales.unshift(invoice);
+            saveSalesToStorage();
+
+            // Clear cart
+            cart = [];
+            document.getElementById('bill-discount').value = 0;
+            document.getElementById('cust-name').value = '';
+            document.getElementById('cust-phone').value = '';
+            renderCart();
+            renderSalesHistory();
+
+            showToast(`Bill ${invoiceNo} Saved! (₹${invoice.grandTotal})`);
+
+            if (actionType === 'save_whatsapp') {
+                openReceiptModal(invoice);
+                shareCurrentReceiptWhatsApp();
+            } else {
+                openReceiptModal(invoice);
+            }
+        }
+
+        function openReceiptModal(invoice) {
+            activeReceiptInvoice = invoice;
+            const printArea = document.getElementById('print-area');
+
+            const itemsRows = invoice.items.map((item, idx) => `
+                <tr class="border-b border-dashed border-slate-200">
+                    <td class="py-1.5 pr-1 align-top">
+                        <div class="font-bold text-slate-900">${idx + 1}. ${item.name}</div>
+                        <div class="text-[10px] text-slate-500">${item.qty} x ₹${item.price.toFixed(2)}</div>
+                    </td>
+                    <td class="py-1.5 text-right align-top font-bold">₹${(item.qty * item.price).toFixed(2)}</td>
+                </tr>
+            `).join('');
+
+            printArea.innerHTML = `
+                <div class="text-center border-b-2 border-dashed border-slate-300 pb-2.5 mb-2.5">
+                    <h2 class="font-extrabold text-sm uppercase tracking-wide">${settings.shopName}</h2>
+                    <p class="text-[11px] text-slate-600">${settings.address}</p>
+                    <p class="text-[11px] text-slate-600">Mob: ${settings.phone}</p>
+                    ${settings.gstin ? `<p class="text-[10px] font-bold mt-0.5">GSTIN: ${settings.gstin}</p>` : ''}
+                </div>
+
+                <div class="flex justify-between text-[11px] mb-2 border-b border-dashed border-slate-300 pb-2">
+                    <div>
+                        <p><span class="text-slate-500">Bill No:</span> <strong>${invoice.invoiceNo}</strong></p>
+                        <p><span class="text-slate-500">Cust:</span> ${invoice.customerName}</p>
+                        ${invoice.customerPhone ? `<p><span class="text-slate-500">Ph:</span> ${invoice.customerPhone}</p>` : ''}
+                    </div>
+                    <div class="text-right">
+                        <p>${invoice.dateFormatted}</p>
+                        <p>${invoice.timeFormatted}</p>
+                        <p class="font-bold">${invoice.paymentMode}</p>
+                    </div>
+                </div>
+
+                <table class="w-full text-left border-collapse mb-2">
+                    <thead>
+                        <tr class="border-b border-slate-400 text-[10px] uppercase text-slate-600">
+                            <th class="py-1">Item</th>
+                            <th class="py-1 text-right">Amount</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${itemsRows}
+                    </tbody>
+                </table>
+
+                <div class="space-y-1 text-[11px] border-t border-slate-400 pt-2">
+                    <div class="flex justify-between">
+                        <span>Subtotal:</span>
+                        <span>₹${invoice.subtotal.toFixed(2)}</span>
+                    </div>
+                    ${invoice.extraDiscount > 0 ? `
+                    <div class="flex justify-between text-emerald-700">
+                        <span>Discount:</span>
+                        <span>-₹${invoice.extraDiscount.toFixed(2)}</span>
+                    </div>` : ''}
+                    ${invoice.applyGst ? `
+                    <div class="flex justify-between">
+                        <span>GST (${invoice.gstRate}%):</span>
+                        <span>+₹${invoice.gstAmount.toFixed(2)}</span>
+                    </div>` : ''}
+                    <div class="flex justify-between text-sm font-extrabold border-t-2 border-dashed border-slate-400 pt-1.5 mt-1">
+                        <span>GRAND TOTAL:</span>
+                        <span>₹${invoice.grandTotal}</span>
+                    </div>
+                    ${invoice.mrpSavings > 0 ? `
+                    <div class="text-center text-[10px] font-bold bg-slate-100 py-1 rounded mt-1">
+                        🎉 You Saved ₹${invoice.mrpSavings.toFixed(0)} on MRP!
+                    </div>` : ''}
+                </div>
+
+                <div class="text-center mt-4 pt-2 border-t border-dashed border-slate-300 text-[10px] text-slate-600">
+                    <p class="font-semibold">${settings.footerMsg}</p>
+                </div>
+            `;
+
+            document.getElementById('receipt-modal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeReceiptModal() {
+            document.getElementById('receipt-modal').classList.add('hidden');
+        }
+
+        function shareCurrentReceiptWhatsApp() {
+            if (!activeReceiptInvoice) return;
+            const inv = activeReceiptInvoice;
+
+            let lines = [];
+            lines.push(`*${settings.shopName}*`);
+            lines.push(`📍 ${settings.address}`);
+            lines.push(`----------------------------`);
+            lines.push(`🧾 *Bill No:* ${inv.invoiceNo}`);
+            lines.push(`📅 *Date:* ${inv.dateFormatted}, ${inv.timeFormatted}`);
+            lines.push(`👤 *Customer:* ${inv.customerName}`);
+            lines.push(`----------------------------`);
+
+            inv.items.forEach((item, i) => {
+                lines.push(`${i + 1}. *${item.name}*`);
+                lines.push(`   ${item.qty} x ₹${item.price} = *₹${(item.qty * item.price).toFixed(0)}*`);
+            });
+
+            lines.push(`----------------------------`);
+            lines.push(`Subtotal: ₹${inv.subtotal.toFixed(2)}`);
+            if (inv.extraDiscount > 0) lines.push(`Discount: -₹${inv.extraDiscount.toFixed(2)}`);
+            if (inv.applyGst) lines.push(`GST (${inv.gstRate}%): +₹${inv.gstAmount.toFixed(2)}`);
+            lines.push(`💰 *GRAND TOTAL: ₹${inv.grandTotal}*`);
+            if (inv.mrpSavings > 0) lines.push(`✨ Total Savings on MRP: ₹${inv.mrpSavings.toFixed(0)}`);
+            lines.push(`----------------------------`);
+            lines.push(`${settings.footerMsg}`);
+
+            const text = encodeURIComponent(lines.join('\n'));
+            let phone = (inv.customerPhone || '').replace(/\D/g, '');
+            if (phone.length === 10) phone = '91' + phone;
+
+            const waUrl = phone ? `https://wa.me/${phone}?text=${text}` : `https://wa.me/?text=${text}`;
+            window.open(waUrl, '_blank');
+        }
+
+        // ---------------------------------------------------------
+        // 8. INVENTORY MANAGEMENT & MODAL SCANNER
+        // ---------------------------------------------------------
+        function renderInventory() {
+            const container = document.getElementById('inventory-list-container');
+            const searchQ = (document.getElementById('inv-search-input').value || '').trim().toLowerCase();
+            const catFilter = document.getElementById('inv-category-filter').value;
+
+            // Update category dropdown options
+            const categories = [...new Set(products.map(p => p.category).filter(Boolean))];
+            const catSelect = document.getElementById('inv-category-filter');
+            const currentVal = catSelect.value;
+            catSelect.innerHTML = `<option value="ALL">All Categories (सभी श्रेणी)</option>` +
+                categories.map(c => `<option value="${c}">${c}</option>`).join('');
+            if (categories.includes(currentVal)) catSelect.value = currentVal;
+
+            // Stats
+            document.getElementById('inv-total-count').textContent = products.length;
+            document.getElementById('inv-low-stock-count').textContent = products.filter(p => p.stock <= 5).length;
+
+            const filtered = products.filter(p => {
+                const matchSearch = !searchQ ||
+                    p.name.toLowerCase().includes(searchQ) ||
+                    p.barcode.toLowerCase().includes(searchQ) ||
+                    p.category.toLowerCase().includes(searchQ);
+                const matchCat = catFilter === 'ALL' || p.category === catFilter;
+                return matchSearch && matchCat;
+            });
+
+            if (filtered.length === 0) {
+                container.innerHTML = `<div class="col-span-full bg-white rounded-2xl p-8 text-center text-slate-400 border border-slate-200">No products found matching your search.</div>`;
+                return;
+            }
+
+            container.innerHTML = filtered.map(p => `
+                <div class="bg-white rounded-2xl p-4 shadow-xs border border-slate-200 flex flex-col justify-between gap-3">
+                    <div>
+                        <div class="flex items-start justify-between gap-2">
+                            <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700">${p.category || 'General'}</span>
+                            <span class="text-[11px] font-mono text-slate-400 bg-slate-100 px-2 py-0.5 rounded">${p.barcode}</span>
+                        </div>
+                        <h4 class="font-bold text-slate-800 text-sm sm:text-base mt-2 leading-snug">${p.name}</h4>
+                    </div>
+
+                    <div class="flex items-end justify-between pt-2 border-t border-slate-100">
+                        <div>
+                            <div class="flex items-baseline gap-1.5">
+                                <span class="text-lg font-extrabold text-slate-900">₹${p.price}</span>
+                                <span class="text-xs text-slate-400 line-through">MRP ₹${p.mrp}</span>
+                            </div>
+                            <p class="text-xs mt-0.5 ${p.stock <= 5 ? 'text-rose-600 font-bold' : 'text-emerald-600 font-medium'}">
+                                Stock: ${p.stock} units
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <button onclick="addToCart('${p.id}'); switchTab('billing'); showToast('Added to bill')" title="Add to Bill" class="p-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl transition">
+                                <i data-lucide="shopping-cart" class="w-4 h-4"></i>
+                            </button>
+                            <button onclick="openProductModal('${p.id}')" title="Edit Item" class="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition">
+                                <i data-lucide="edit-3" class="w-4 h-4"></i>
+                            </button>
+                            <button onclick="deleteProduct('${p.id}')" title="Delete Item" class="p-2 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl transition">
+                                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+
+            lucide.createIcons();
+        }
+
+        function openProductModal(productId = null) {
+            const modal = document.getElementById('product-modal');
+            const title = document.getElementById('product-modal-title');
+            document.getElementById('product-form').reset();
+
+            if (productId) {
+                const p = products.find(item => item.id === productId);
+                if (p) {
+                    title.textContent = 'Edit Product (सामान सुधारें)';
+                    document.getElementById('prod-id').value = p.id;
+                    document.getElementById('prod-barcode').value = p.barcode;
+                    document.getElementById('prod-name').value = p.name;
+                    document.getElementById('prod-category').value = p.category;
+                    document.getElementById('prod-stock').value = p.stock;
+                    document.getElementById('prod-mrp').value = p.mrp;
+                    document.getElementById('prod-price').value = p.price;
+                }
+            } else {
+                title.textContent = 'Add New Product (नया सामान जोड़ें)';
+                document.getElementById('prod-id').value = '';
+            }
+
+            modal.classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        async function closeProductModal() {
+            if (isModalScannerRunning) {
+                await stopModalScanner();
+            }
+            document.getElementById('product-modal').classList.add('hidden');
+        }
+
+        async function toggleModalScanner() {
+            if (isModalScannerRunning) {
+                await stopModalScanner();
+            } else {
+                const wrapper = document.getElementById('modal-scanner-wrapper');
+                wrapper.classList.remove('hidden');
+                try {
+                    if (!modalHtml5QrCode) {
+                        modalHtml5QrCode = new Html5Qrcode("modal-reader");
+                    }
+                    await modalHtml5QrCode.start(
+                        { facingMode: "environment" },
+                        { fps: 10, qrbox: { width: 220, height: 110 } },
+                        (decodedText) => {
+                            playBeep();
+                            document.getElementById('prod-barcode').value = decodedText.trim();
+                            showToast(`Barcode captured: ${decodedText.trim()}`);
+                            stopModalScanner();
+                        },
+                        () => {}
+                    );
+                    isModalScannerRunning = true;
+                } catch (e) {
+                    wrapper.classList.add('hidden');
+                    showToast('Unable to access camera', 'error');
+                }
+            }
+        }
+
+        async function stopModalScanner() {
+            if (modalHtml5QrCode && isModalScannerRunning) {
+                try { await modalHtml5QrCode.stop(); } catch (e) {}
+            }
+            isModalScannerRunning = false;
+            document.getElementById('modal-scanner-wrapper').classList.add('hidden');
+        }
+
+        function generateRandomBarcode() {
+            const random13 = '890' + Math.floor(1000000000 + Math.random() * 9000000000);
+            document.getElementById('prod-barcode').value = random13;
+        }
+
+        function saveProductForm(e) {
+            e.preventDefault();
+            const id = document.getElementById('prod-id').value;
+            const barcode = document.getElementById('prod-barcode').value.trim();
+            const name = document.getElementById('prod-name').value.trim();
+            const category = document.getElementById('prod-category').value.trim() || 'General';
+            const stock = parseInt(document.getElementById('prod-stock').value) || 0;
+            const mrp = parseFloat(document.getElementById('prod-mrp').value) || 0;
+            const price = parseFloat(document.getElementById('prod-price').value) || 0;
+
+            if (id) {
+                // Update existing
+                const idx = products.findIndex(p => p.id === id);
+                if (idx !== -1) {
+                    products[idx] = { id, barcode, name, category, stock, mrp, price };
+                    showToast('Product updated successfully!');
+                }
+            } else {
+                // Check duplicate barcode
+                const dup = products.find(p => p.barcode.toLowerCase() === barcode.toLowerCase());
+                if (dup) {
+                    showToast(`Barcode already exists for "${dup.name}"!`, 'error');
+                    return;
+                }
+                products.unshift({
+                    id: 'p_' + Date.now(),
+                    barcode,
+                    name,
+                    category,
+                    stock,
+                    mrp,
+                    price
+                });
+                showToast('New product added!');
+            }
+
+            saveProductsToStorage();
+            renderInventory();
+            renderQuickChips();
+            closeProductModal();
+        }
+
+        function deleteProduct(productId) {
+            products = products.filter(p => p.id !== productId);
+            saveProductsToStorage();
+            renderInventory();
+            renderQuickChips();
+            showToast('Product deleted');
+        }
+
+        // ---------------------------------------------------------
+        // 9. SALES HISTORY & DAILY ANALYTICS
+        // ---------------------------------------------------------
+        function renderSalesHistory() {
+            const todayStr = new Date().toISOString().slice(0, 10);
+            let todayRevenue = 0;
+            let todayBills = 0;
+            let totalRevenue = 0;
+
+            sales.forEach(s => {
+                totalRevenue += Number(s.grandTotal) || 0;
+                if (s.dateISO && s.dateISO.slice(0, 10) === todayStr) {
+                    todayRevenue += Number(s.grandTotal) || 0;
+                    todayBills += 1;
+                }
+            });
+
+            document.getElementById('stat-today-sales').textContent = `₹${todayRevenue.toLocaleString('en-IN')}`;
+            document.getElementById('stat-today-bills').textContent = todayBills;
+            document.getElementById('stat-total-sales').textContent = `₹${totalRevenue.toLocaleString('en-IN')}`;
+            document.getElementById('stat-total-bills').textContent = sales.length;
+
+            const query = (document.getElementById('history-search').value || '').trim().toLowerCase();
+            const listEl = document.getElementById('sales-history-list');
+
+            const filteredSales = sales.filter(s =>
+                !query ||
+                s.invoiceNo.toLowerCase().includes(query) ||
+                s.customerName.toLowerCase().includes(query) ||
+                (s.customerPhone && s.customerPhone.includes(query))
+            );
+
+            if (filteredSales.length === 0) {
+                listEl.innerHTML = `<div class="p-8 text-center text-sm text-slate-400">No invoices found.</div>`;
+                return;
+            }
+
+            listEl.innerHTML = filteredSales.map(inv => `
+                <div class="p-3.5 sm:px-4 flex items-center justify-between gap-3 hover:bg-slate-50 transition">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="font-bold text-sm text-indigo-700">${inv.invoiceNo}</span>
+                            <span class="text-[11px] px-2 py-0.5 bg-slate-100 text-slate-600 rounded-md font-medium">${inv.paymentMode}</span>
+                        </div>
+                        <p class="text-xs font-semibold text-slate-800 mt-0.5">${inv.customerName} ${inv.customerPhone ? `(${inv.customerPhone})` : ''}</p>
+                        <p class="text-[11px] text-slate-400">${inv.dateFormatted} • ${inv.timeFormatted} • ${inv.items.length} items</p>
+                    </div>
+                    <div class="text-right flex items-center gap-3">
+                        <span class="font-extrabold text-base text-slate-900">₹${inv.grandTotal}</span>
+                        <button onclick="viewPastInvoice('${inv.id}')" class="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold rounded-xl transition">
+                            View / Print
+                        </button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function viewPastInvoice(saleId) {
+            const inv = sales.find(s => s.id === saleId);
+            if (inv) openReceiptModal(inv);
+        }
+
+        // ---------------------------------------------------------
+        // 10. SETTINGS & BACKUP EXPORT / IMPORT
+        // ---------------------------------------------------------
+        function saveShopSettings() {
+            settings.shopName = document.getElementById('set-shop-name').value.trim() || DEFAULT_SETTINGS.shopName;
+            settings.address = document.getElementById('set-shop-address').value.trim() || DEFAULT_SETTINGS.address;
+            settings.phone = document.getElementById('set-shop-phone').value.trim() || DEFAULT_SETTINGS.phone;
+            settings.gstin = document.getElementById('set-shop-gstin').value.trim().toUpperCase();
+            settings.gstRate = parseFloat(document.getElementById('set-gst-rate').value) || 0;
+            settings.footerMsg = document.getElementById('set-footer-msg').value.trim() || DEFAULT_SETTINGS.footerMsg;
+
+            saveSettingsToStorage();
+            applySettingsToUI();
+            renderCart();
+            showToast('Shop settings saved!');
+        }
+
+        function exportInventoryCSV() {
+            const headers = ['Barcode', 'Product Name', 'Category', 'MRP', 'Selling Price', 'Stock'];
+            const rows = products.map(p => [
+                `"${p.barcode}"`,
+                `"${p.name.replace(/"/g, '""')}"`,
+                `"${p.category}"`,
+                p.mrp,
+                p.price,
+                p.stock
+            ].join(','));
+
+            const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows].join('\n');
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement('a');
+            link.setAttribute('href', encodedUri);
+            link.setAttribute('download', `inventory_${new Date().toISOString().slice(0, 10)}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            showToast('Inventory CSV downloaded');
+        }
+
+        function exportFullBackupJSON() {
+            const backup = {
+                exportedAt: new Date().toISOString(),
+                settings,
+                products,
+                sales
+            };
+            const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `ShivShakti_POS_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('Full JSON Backup downloaded!');
+        }
+
+        function importFullBackupJSON(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    if (data.products && Array.isArray(data.products)) {
+                        products = data.products;
+                        saveProductsToStorage();
+                    }
+                    if (data.sales && Array.isArray(data.sales)) {
+                        sales = data.sales;
+                        saveSalesToStorage();
+                    }
+                    if (data.settings) {
+                        settings = { ...DEFAULT_SETTINGS, ...data.settings };
+                        saveSettingsToStorage();
+                    }
+                    applySettingsToUI();
+                    renderInventory();
+                    renderSalesHistory();
+                    renderQuickChips();
+                    showToast('Backup restored successfully!');
+                } catch (err) {
+                    showToast('Invalid backup JSON file!', 'error');
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        function resetDemoData() {
+            products = [...SAMPLE_PRODUCTS];
+            saveProductsToStorage();
+            renderInventory();
+            renderQuickChips();
+            showToast('Sample demo items restored!');
+        }
+
+        // Start App on Window Load
+        window.addEventListener('DOMContentLoaded', initApp);
+    </script>
+</body>
+</html>
